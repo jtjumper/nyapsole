@@ -23,11 +23,15 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
+            build-essential cmake file \
             libegl1 libxkbcommon-x11-0 libxcb-cursor0 libxcb-icccm4 \
             libxcb-image0 libxcb-keysyms1 libxcb-render-util0 \
             libxcb-shape0 libxcb-xkb1 libfuse2 ca-certificates curl
 
       - name: Python build tools
+        env:
+          CMAKE_ARGS: "-DGGML_CUDA=OFF -DGGML_NATIVE=OFF"
+          FORCE_CMAKE: "1"
         run: pip install -r requirements.txt pyinstaller
 
       - name: Build AppImage
