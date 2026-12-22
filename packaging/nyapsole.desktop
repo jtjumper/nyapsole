@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Nyapsole
+GenericName=Terminal
+Comment=A Linux terminal with a catgirl companion
+Exec=nyapsole
+Icon=nyapsole
+Terminal=false
+Categories=System;TerminalEmulator;
+Keywords=terminal;shell;konsole;catgirl;
+StartupWMClass=Nyapsole

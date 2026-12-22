@@ -1,0 +1,19 @@
+# Nyapsole shell integration for bash.
+# Sources the user's normal startup, then reports cwd and exit status.
+
+if [ -f /etc/bash.bashrc ]; then
+  . /etc/bash.bashrc
+fi
+if [ -f "$HOME/.bashrc" ]; then
+  . "$HOME/.bashrc"
+fi
+
+__nyapsole_prompt() {
+  local code=$?
+  printf '\033]133;D;%s\007' "$code"
+  printf '\033]7;file://%s%s\007' "${HOSTNAME:-localhost}" "$PWD"
+}
+case ";${PROMPT_COMMAND:-};" in
+  *";__nyapsole_prompt;"*) ;;
+  *) PROMPT_COMMAND="__nyapsole_prompt${PROMPT_COMMAND:+;$PROMPT_COMMAND}" ;;
+esac

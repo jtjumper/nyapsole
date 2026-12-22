@@ -1,0 +1,46 @@
+name: AppImage
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Desktop libraries Qt needs at build time
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            libegl1 libxkbcommon-x11-0 libxcb-cursor0 libxcb-icccm4 \
+            libxcb-image0 libxcb-keysyms1 libxcb-render-util0 \
+            libxcb-shape0 libxcb-xkb1 libfuse2 ca-certificates curl
+
+      - name: Python build tools
+        run: pip install -r requirements.txt pyinstaller
+
+      - name: Build AppImage
+        run: ./packaging/build-appimage.sh
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Nyapsole-x86_64.AppImage
+          path: dist/Nyapsole-x86_64.AppImage
+
+      - name: Publish release
+        uses: softprops/action-gh-release@v2
+        if: startsWith(github.ref, 'refs/tags/v')
+        with:
+          files: dist/Nyapsole-x86_64.AppImage
+          generate_release_notes: true
