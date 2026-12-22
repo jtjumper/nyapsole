@@ -6,10 +6,74 @@ import os
 import pty
 import signal
 import struct
+import sys
 import termios
 import threading
 import fcntl
 from collections.abc import Callable
+
+# AppRun stashes the desktop value before PyInstaller prepends the bundle.
+_ORIG_LD = "NYAPSOLE_ORIG_LD_LIBRARY_PATH"
+
+
+def shell_environ(extra: dict[str, str] | None = None) -> dict[str, str]:
+    """Environment for the user's shell.
+
+    The AppImage and PyInstaller put the bundled ``libreadline.so.8`` on
+    ``LD_LIBRARY_PATH``. The system bash then loads that copy and dies with
+    ``undefined symbol: rl_full_quoting_desired``. The shell, and everything
+    it starts, must see the desktop's library path instead.
+    """
+
+    env = os.environ.copy()
+    if extra:
+        env.update(extra)
+    env["TERM"] = "xterm-256color"
+    env["COLORTERM"] = "truecolor"
+    env.setdefault("LANG", "C.UTF-8")
+    env["NYAPSOLE"] = "1"
+    _restore_library_path(env)
+    return env
+
+
+def _restore_library_path(env: dict[str, str]) -> None:
+    if _ORIG_LD in env:
+        original = env.pop(_ORIG_LD)
+        if original:
+            env["LD_LIBRARY_PATH"] = original
+        else:
+            env.pop("LD_LIBRARY_PATH", None)
+        return
+    bundled = _bundled_lib_dirs()
+    if not bundled:
+        return
+    kept: list[str] = []
+    for part in env.get("LD_LIBRARY_PATH", "").split(":"):
+        if not part:
+            continue
+        real = os.path.realpath(part)
+        if any(real == root or real.startswith(root + os.sep) for root in bundled):
+            continue
+        kept.append(part)
+    if kept:
+        env["LD_LIBRARY_PATH"] = ":".join(kept)
+    else:
+        env.pop("LD_LIBRARY_PATH", None)
+
+
+def _bundled_lib_dirs() -> list[str]:
+    if not getattr(sys, "frozen", False):
+        return []
+    roots = [os.path.dirname(os.path.realpath(sys.executable))]
+    meipass = getattr(sys, "_MEIPASS", None)
+    if meipass:
+        roots.append(os.path.realpath(meipass))
+    # AppImage layout: <AppDir>/usr/bin/nyapsole/nyapsole and <AppDir>/usr/lib.
+    usr = os.path.dirname(os.path.dirname(roots[0]))
+    lib = os.path.join(usr, "lib")
+    if os.path.isdir(lib):
+        roots.append(os.path.realpath(lib))
+    return roots
 
 
 class PtySession:
@@ -19,14 +83,8 @@ class PtySession:
         self.pid, self.fd = pty.fork()
         if self.pid == 0:
             try:
-                child_env = os.environ.copy()
-                child_env.update(env or {})
-                child_env["TERM"] = "xterm-256color"
-                child_env["COLORTERM"] = "truecolor"
-                child_env.setdefault("LANG", "C.UTF-8")
-                child_env["NYAPSOLE"] = "1"
                 os.chdir(cwd)
-                os.execvpe(argv[0], argv, child_env)
+                os.execvpe(argv[0], argv, shell_environ(env))
             except Exception:
                 os._exit(127)
         self._set_size(rows, cols)

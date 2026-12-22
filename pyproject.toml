@@ -1,6 +1,6 @@
 [project]
 name = "nyapsole"
-version = "0.2.0"
+version = "0.2.1"
 description = "A Konsole-style Linux terminal with a catgirl companion"
 readme = "README.md"
 requires-python = ">=3.10"

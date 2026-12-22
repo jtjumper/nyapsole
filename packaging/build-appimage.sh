@@ -105,6 +105,11 @@ done
 cat > "$APPDIR/AppRun" << 'EOF'
 #!/bin/sh
 HERE="$(dirname "$(readlink -f "$0")")"
+# Remember the desktop library path. PyInstaller prepends the bundle, and
+# that libreadline breaks /bin/bash (missing rl_full_quoting_desired).
+if [ -z "${NYAPSOLE_ORIG_LD_LIBRARY_PATH+x}" ]; then
+  export NYAPSOLE_ORIG_LD_LIBRARY_PATH="${LD_LIBRARY_PATH-}"
+fi
 export LD_LIBRARY_PATH="${HERE}/usr/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
 exec "${HERE}/usr/bin/nyapsole/nyapsole" "$@"
 EOF

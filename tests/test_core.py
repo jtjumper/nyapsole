@@ -14,7 +14,7 @@ import pyte
 from nyapsole import config as cfgmod
 from nyapsole.llm import ChatMessage, LlmError, inspect_gguf, stream_chat
 from nyapsole.osc import OscSniffer
-from nyapsole.pty_session import PtySession
+from nyapsole.pty_session import PtySession, shell_environ
 from nyapsole.screen import NekoScreen
 
 
@@ -66,6 +66,46 @@ class PtyTests(unittest.TestCase):
         screen = NekoScreen(40, 8)
         pyte.Stream(screen).feed(data.decode())
         self.assertTrue(any("hello-nyapsole" in line for line in screen.display))
+
+    def test_shell_does_not_inherit_bundled_libs(self) -> None:
+        saved_ld = os.environ.get("LD_LIBRARY_PATH")
+        saved_orig = os.environ.get("NYAPSOLE_ORIG_LD_LIBRARY_PATH")
+        try:
+            os.environ["NYAPSOLE_ORIG_LD_LIBRARY_PATH"] = "/opt/custom/lib"
+            os.environ["LD_LIBRARY_PATH"] = (
+                "/tmp/.mount_Nyapsole/usr/bin/nyapsole/_internal:/tmp/.mount_Nyapsole/usr/lib:/opt/custom/lib"
+            )
+            env = shell_environ({})
+            self.assertEqual(env["LD_LIBRARY_PATH"], "/opt/custom/lib")
+            self.assertNotIn("NYAPSOLE_ORIG_LD_LIBRARY_PATH", env)
+
+            os.environ["NYAPSOLE_ORIG_LD_LIBRARY_PATH"] = ""
+            session = PtySession(
+                ["/bin/bash", "-c", "printf '%s\\n' \"${LD_LIBRARY_PATH-unset}\""],
+                "/",
+                24,
+                80,
+            )
+            chunks = []
+            deadline = time.time() + 4
+            while time.time() < deadline and session.alive:
+                chunk = session.read_ready(0.2)
+                if chunk:
+                    chunks.append(chunk)
+            session.close()
+            session.poll()
+            text = b"".join(chunks).decode(errors="replace")
+            self.assertIn("unset", text)
+            self.assertNotIn("_internal", text)
+        finally:
+            if saved_ld is None:
+                os.environ.pop("LD_LIBRARY_PATH", None)
+            else:
+                os.environ["LD_LIBRARY_PATH"] = saved_ld
+            if saved_orig is None:
+                os.environ.pop("NYAPSOLE_ORIG_LD_LIBRARY_PATH", None)
+            else:
+                os.environ["NYAPSOLE_ORIG_LD_LIBRARY_PATH"] = saved_orig
 
 
 class ModelTests(unittest.TestCase):
