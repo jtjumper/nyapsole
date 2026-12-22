@@ -1,4 +1,4 @@
-"""User configuration. API keys stay in a mode-0600 file under XDG config."""
+"""User configuration. The model path stays in a mode-0600 file under XDG config."""
 
 from __future__ import annotations
 
@@ -23,21 +23,17 @@ Keep answers tight unless the user asks for depth."""
 
 
 @dataclass
-class ProviderConfig:
-    base_url: str
-    api_key: str = ""
-    model: str = ""
+class ModelSpec:
+    path: str
+    n_ctx: int
+    n_threads: int
 
 
 @dataclass
 class Config:
-    provider: str = "lmstudio"
-    lmstudio_url: str = "http://127.0.0.1:1234/v1"
-    lmstudio_key: str = ""
-    lmstudio_model: str = ""
-    openai_url: str = "https://api.openai.com/v1"
-    openai_key: str = ""
-    openai_model: str = "gpt-4o-mini"
+    model_path: str = ""
+    n_ctx: int = 4096
+    n_threads: int = 0
     temperature: float = 0.7
     context_lines: int = 140
     include_terminal_context: bool = True
@@ -50,10 +46,8 @@ class Config:
     copy_on_select: bool = True
     scrollback: int = 8000
 
-    def active(self) -> ProviderConfig:
-        if self.provider == "lmstudio":
-            return ProviderConfig(self.lmstudio_url, self.lmstudio_key, self.lmstudio_model)
-        return ProviderConfig(self.openai_url, self.openai_key, self.openai_model)
+    def model_spec(self) -> ModelSpec:
+        return ModelSpec(self.model_path, self.n_ctx, self.n_threads)
 
     def system_text(self) -> str:
         base = (self.system_prompt or "").strip() or DEFAULT_SYSTEM
@@ -61,7 +55,9 @@ class Config:
 
 
 def _clamp_config(cfg: Config) -> Config:
-    cfg.provider = "lmstudio" if cfg.provider == "lmstudio" else "openai"
+    cfg.model_path = str(cfg.model_path or "").strip()
+    cfg.n_ctx = min(32768, max(256, int(cfg.n_ctx)))
+    cfg.n_threads = min(64, max(0, int(cfg.n_threads)))
     cfg.temperature = min(2.0, max(0.0, float(cfg.temperature)))
     cfg.context_lines = min(2000, max(10, int(cfg.context_lines)))
     cfg.font_size = min(32, max(8, int(cfg.font_size)))
@@ -77,6 +73,8 @@ def load_config() -> Config:
         raw = json.loads(CONFIG_PATH.read_text(encoding="utf-8"))
     except (OSError, json.JSONDecodeError):
         return Config()
+    if not isinstance(raw, dict):
+        return Config()
     cfg = Config()
     for key, value in raw.items():
         if hasattr(cfg, key):
@@ -88,13 +86,9 @@ def save_config(cfg: Config) -> None:
     cfg = _clamp_config(cfg)
     CONFIG_DIR.mkdir(parents=True, exist_ok=True)
     payload = {
-        "provider": cfg.provider,
-        "lmstudio_url": cfg.lmstudio_url,
-        "lmstudio_key": cfg.lmstudio_key,
-        "lmstudio_model": cfg.lmstudio_model,
-        "openai_url": cfg.openai_url,
-        "openai_key": cfg.openai_key,
-        "openai_model": cfg.openai_model,
+        "model_path": cfg.model_path,
+        "n_ctx": cfg.n_ctx,
+        "n_threads": cfg.n_threads,
         "temperature": cfg.temperature,
         "context_lines": cfg.context_lines,
         "include_terminal_context": cfg.include_terminal_context,

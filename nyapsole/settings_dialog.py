@@ -1,6 +1,8 @@
-"""Provider, theme, and shell settings."""
+"""Model file, theme, and shell settings."""
 
 from __future__ import annotations
+
+from pathlib import Path
 
 from PySide6.QtCore import QThread, Signal
 from PySide6.QtWidgets import (
@@ -8,6 +10,7 @@ from PySide6.QtWidgets import (
     QComboBox,
     QDialog,
     QDialogButtonBox,
+    QFileDialog,
     QFormLayout,
     QHBoxLayout,
     QLabel,
@@ -19,27 +22,22 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from nyapsole.config import Config, save_config
-from nyapsole.llm import LlmError, ProviderConfig, list_models, test_connection
+from nyapsole.config import Config, ModelSpec, save_config
+from nyapsole.llm import LlmError, check_model
 from nyapsole.theme import THEMES
 
 
-class _NetThread(QThread):
+class _CheckThread(QThread):
     ok = Signal(str)
     fail = Signal(str)
 
-    def __init__(self, kind: str, provider: ProviderConfig) -> None:
+    def __init__(self, spec: ModelSpec) -> None:
         super().__init__()
-        self.kind = kind
-        self.provider = provider
+        self.spec = spec
 
     def run(self) -> None:
         try:
-            if self.kind == "test":
-                self.ok.emit(test_connection(self.provider))
-            else:
-                names = list_models(self.provider)
-                self.ok.emit("\n".join(names) if names else "")
+            self.ok.emit(check_model(self.spec))
         except LlmError as exc:
             self.fail.emit(str(exc))
         except Exception as exc:
@@ -50,41 +48,32 @@ class SettingsDialog(QDialog):
     def __init__(self, config: Config, parent=None) -> None:
         super().__init__(parent)
         self.setWindowTitle("Nyapsole settings")
-        self.resize(560, 640)
+        self.resize(560, 560)
         self.config = config
-        self._thread: _NetThread | None = None
+        self._thread: _CheckThread | None = None
 
         root = QVBoxLayout(self)
         form = QFormLayout()
 
-        self.provider = QComboBox()
-        self.provider.addItem("LM Studio", "lmstudio")
-        self.provider.addItem("OpenAI-compatible", "openai")
-        self.provider.setCurrentIndex(0 if config.provider == "lmstudio" else 1)
-        self.provider.currentIndexChanged.connect(self._on_provider)
-        self._shown = self.provider.currentData()
-
-        self.preset = QComboBox()
-        self.preset.addItem("Custom", "")
-        self.preset.addItem("OpenAI", "https://api.openai.com/v1")
-        self.preset.addItem("Ollama", "http://127.0.0.1:11434/v1")
-        self.preset.addItem("llama.cpp server", "http://127.0.0.1:8080/v1")
-        self.preset.currentIndexChanged.connect(self._apply_preset)
-
-        self.url = QLineEdit()
-        self.key = QLineEdit()
-        self.key.setEchoMode(QLineEdit.Password)
-        self.model = QLineEdit()
-        self.show_key = QCheckBox("Show API key")
-        self.show_key.toggled.connect(lambda on: self.key.setEchoMode(QLineEdit.Normal if on else QLineEdit.Password))
-
+        self.model_path = QLineEdit(config.model_path)
+        self.model_path.setPlaceholderText("No model selected")
+        browse = QPushButton("Choose…")
+        browse.clicked.connect(self._browse)
         model_row = QHBoxLayout()
-        model_row.addWidget(self.model, 1)
-        list_btn = QPushButton("List models")
-        list_btn.clicked.connect(self._list_models)
-        model_row.addWidget(list_btn)
+        model_row.addWidget(self.model_path, 1)
+        model_row.addWidget(browse)
         model_wrap = QWidget()
         model_wrap.setLayout(model_row)
+
+        self.n_ctx = QSpinBox()
+        self.n_ctx.setRange(256, 32768)
+        self.n_ctx.setSingleStep(256)
+        self.n_ctx.setValue(config.n_ctx)
+
+        self.n_threads = QSpinBox()
+        self.n_threads.setRange(0, 64)
+        self.n_threads.setSpecialValueText("Auto")
+        self.n_threads.setValue(config.n_threads)
 
         self.temperature = QDoubleSpinBox()
         self.temperature.setRange(0, 2)
@@ -113,12 +102,9 @@ class SettingsDialog(QDialog):
         self.copy_on_select = QCheckBox("Copy to clipboard when you select text")
         self.copy_on_select.setChecked(config.copy_on_select)
 
-        form.addRow("Backend", self.provider)
-        form.addRow("Preset", self.preset)
-        form.addRow("Base URL", self.url)
-        form.addRow("API key", self.key)
-        form.addRow("", self.show_key)
-        form.addRow("Model", model_wrap)
+        form.addRow("Model file", model_wrap)
+        form.addRow("Context", self.n_ctx)
+        form.addRow("CPU threads", self.n_threads)
         form.addRow("Temperature", self.temperature)
         form.addRow("Context lines", self.context_lines)
         form.addRow("", self.include_context)
@@ -129,106 +115,56 @@ class SettingsDialog(QDialog):
         form.addRow("", self.copy_on_select)
         root.addLayout(form)
 
-        self.status = QLabel("LM Studio needs its local server running. OpenAI-compatible covers OpenAI, Ollama, and llama.cpp.")
+        self.status = QLabel(
+            "Pick a .gguf file. Mochi loads it with llama.cpp on the CPU only — no server and no GPU offload. "
+            "Auto threads keeps one core free for the terminal."
+        )
         self.status.setObjectName("muted")
         self.status.setWordWrap(True)
         root.addWidget(self.status)
 
-        test = QPushButton("Test connection")
-        test.clicked.connect(self._test)
-        root.addWidget(test)
+        check = QPushButton("Load model")
+        check.clicked.connect(self._check)
+        root.addWidget(check)
 
         buttons = QDialogButtonBox(QDialogButtonBox.Save | QDialogButtonBox.Cancel)
         buttons.accepted.connect(self._save)
         buttons.rejected.connect(self.reject)
         root.addWidget(buttons)
-        self._sync_provider()
 
-    def _current_provider(self) -> ProviderConfig:
-        url = self.url.text().strip()
-        key = self.key.text()
-        model = self.model.text().strip()
-        return ProviderConfig(url, key, model)
+    def _browse(self) -> None:
+        current = self.model_path.text().strip()
+        start = str(Path.home())
+        if current:
+            parent = Path(current).expanduser().parent
+            if parent.is_dir():
+                start = str(parent)
+        path, _selected = QFileDialog.getOpenFileName(
+            self,
+            "Choose a GGUF model",
+            start,
+            "GGUF models (*.gguf);;All files (*)",
+        )
+        if path:
+            self.model_path.setText(path)
 
-    def _on_provider(self) -> None:
-        new = self.provider.currentData()
-        if new == self._shown:
-            return
-        if self._shown == "lmstudio":
-            self.config.lmstudio_url = self.url.text().strip() or self.config.lmstudio_url
-            self.config.lmstudio_key = self.key.text()
-            self.config.lmstudio_model = self.model.text().strip()
-        else:
-            self.config.openai_url = self.url.text().strip() or self.config.openai_url
-            self.config.openai_key = self.key.text()
-            self.config.openai_model = self.model.text().strip()
-        self._shown = new
-        self._sync_provider()
+    def _spec(self) -> ModelSpec:
+        return ModelSpec(self.model_path.text().strip(), int(self.n_ctx.value()), int(self.n_threads.value()))
 
-    def _sync_provider(self) -> None:
-        kind = self.provider.currentData()
-        self.preset.setEnabled(kind == "openai")
-        if kind == "lmstudio":
-            self.url.setText(self.config.lmstudio_url)
-            self.key.setText(self.config.lmstudio_key)
-            self.model.setText(self.config.lmstudio_model)
-            self.url.setPlaceholderText("http://127.0.0.1:1234/v1")
-            self.model.setPlaceholderText("Blank uses the first loaded model")
-        else:
-            self.url.setText(self.config.openai_url)
-            self.key.setText(self.config.openai_key)
-            self.model.setText(self.config.openai_model)
-            self.url.setPlaceholderText("https://api.openai.com/v1")
-            self.model.setPlaceholderText("gpt-4o-mini")
-
-    def _apply_preset(self) -> None:
-        url = self.preset.currentData()
-        if url and self.provider.currentData() == "openai":
-            self.url.setText(url)
-
-    def _remember_fields(self) -> None:
-        kind = self.provider.currentData()
-        if kind == "lmstudio":
-            self.config.lmstudio_url = self.url.text().strip() or "http://127.0.0.1:1234/v1"
-            self.config.lmstudio_key = self.key.text()
-            self.config.lmstudio_model = self.model.text().strip()
-        else:
-            self.config.openai_url = self.url.text().strip() or "https://api.openai.com/v1"
-            self.config.openai_key = self.key.text()
-            self.config.openai_model = self.model.text().strip()
-
-    def _test(self) -> None:
-        self._remember_fields()
-        self._run("test", self._current_provider())
-
-    def _list_models(self) -> None:
-        self._remember_fields()
-        self._run("list", self._current_provider())
-
-    def _run(self, kind: str, provider: ProviderConfig) -> None:
+    def _check(self) -> None:
         if self._thread and self._thread.isRunning():
             return
-        self.status.setText("Contacting the server…")
-        thread = _NetThread(kind, provider)
-        thread.ok.connect(lambda text, k=kind: self._net_ok(k, text))
-        thread.fail.connect(lambda text: self.status.setText(text))
+        self.status.setText("Loading the model on the CPU…")
+        thread = _CheckThread(self._spec())
+        thread.ok.connect(self.status.setText)
+        thread.fail.connect(self.status.setText)
         self._thread = thread
         thread.start()
 
-    def _net_ok(self, kind: str, text: str) -> None:
-        if kind == "list":
-            names = [line for line in text.splitlines() if line.strip()]
-            if not names:
-                self.status.setText("Connected, but no models were returned.")
-                return
-            self.model.setText(names[0] if not self.model.text().strip() else self.model.text())
-            self.status.setText("Models: " + ", ".join(names[:8]))
-            return
-        self.status.setText(text)
-
     def _save(self) -> None:
-        self._remember_fields()
-        self.config.provider = self.provider.currentData()
+        self.config.model_path = self.model_path.text().strip()
+        self.config.n_ctx = int(self.n_ctx.value())
+        self.config.n_threads = int(self.n_threads.value())
         self.config.temperature = float(self.temperature.value())
         self.config.context_lines = int(self.context_lines.value())
         self.config.include_terminal_context = self.include_context.isChecked()

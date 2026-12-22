@@ -23,6 +23,7 @@ pyinstaller --noconfirm --clean --windowed --name nyapsole \
   --workpath "$ROOT/build/pyi-work" \
   --add-data "nyapsole/assets:nyapsole/assets" \
   --add-data "nyapsole/shell:nyapsole/shell" \
+  --collect-all llama_cpp \
   --exclude-module PySide6.QtQml \
   --exclude-module PySide6.QtQuick \
   --exclude-module PySide6.QtQuickWidgets \
@@ -84,6 +85,9 @@ copy_lib() {
 }
 
 for lib in \
+  libEGL.so.1 \
+  libGLESv2.so.2 \
+  libGLdispatch.so.0 \
   libxcb-cursor.so.0 \
   libxcb-icccm.so.4 \
   libxcb-image.so.0 \

@@ -314,10 +314,9 @@ class MainWindow(QMainWindow):
     def _status(self) -> None:
         page = self.current_page()
         where = page.view._cwd if page else ""
-        provider = "LM Studio" if self.config.provider == "lmstudio" else "OpenAI-compatible"
-        active = self.config.active()
-        model = active.model or "auto"
-        self.status_bar.showMessage(f"  {where}    {self.config.neko_name} · {provider} · {model}")
+        model = self.config.model_path.strip()
+        name = model.rsplit("/", 1)[-1] if model else "no model"
+        self.status_bar.showMessage(f"  {where}    {self.config.neko_name} · CPU · {name}")
 
     def open_settings(self) -> None:
         dialog = SettingsDialog(self.config, self)
@@ -336,7 +335,7 @@ class MainWindow(QMainWindow):
             "Nyapsole",
             f"<b>Nyapsole {__version__}</b><br>"
             "A Linux terminal with Mochi, a catgirl who actually reads the scrollback.<br><br>"
-            "Backends: LM Studio and any OpenAI-compatible API.<br>"
+            "She runs a GGUF model you choose, on the CPU only.<br>"
             "<a href='https://github.com/jtjumper/nyapsole'>github.com/jtjumper/nyapsole</a>",
         )
 

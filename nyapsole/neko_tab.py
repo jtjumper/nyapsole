@@ -42,7 +42,7 @@ class _ChatThread(QThread):
     def run(self) -> None:
         try:
             text = collect_stream(
-                self.config.active(),
+                self.config.model_spec(),
                 self.messages,
                 self.config.temperature,
                 lambda piece: self.delta.emit(piece),
@@ -253,10 +253,9 @@ class NekoTab(QWidget):
 
     def _on_fail(self, message: str) -> None:
         hint = (
-            f"I couldn't reach the model.\n\n{message}\n\n"
-            "Open Settings and check the base URL. LM Studio's local server is usually "
-            "http://127.0.0.1:1234/v1 with the server started and a model loaded. "
-            "An OpenAI-compatible server (OpenAI, Ollama, llama.cpp) needs its own URL, key, and model id."
+            f"I couldn't run the model.\n\n{message}\n\n"
+            "Open Settings and choose a .gguf file. Nyapsole loads it on the CPU only — "
+            "no server, no API key, and no GPU offload. A Q4 quant that fits in RAM is the comfortable size."
         )
         self.messages.append({"role": "assistant", "content": hint})
         save_chat(self.messages)

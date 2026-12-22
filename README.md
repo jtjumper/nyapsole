@@ -2,12 +2,9 @@
 
 A Linux terminal in the Konsole tradition, with **Mochi** — a catgirl who sits in her own tab and actually helps.
 
-She can see the recent scrollback (and any text you select), explain a failure, and hand you the next command. The model behind her is yours:
+She can see the recent scrollback (and any text you select), explain a failure, and hand you the next command. The model behind her is a **GGUF you choose**. Nyapsole loads it with llama.cpp on the **CPU only** — no LM Studio, no API server, no GPU offload.
 
-- **LM Studio** — local server, default `http://127.0.0.1:1234/v1`
-- **OpenAI-compatible** — OpenAI, Ollama (`http://127.0.0.1:11434/v1`), llama.cpp, vLLM, OpenRouter, anything that speaks `/v1/chat/completions`
-
-Keys stay in `~/.config/nyapsole/config.json` (mode `0600`). Nothing is sent until you ask her.
+The path stays in `~/.config/nyapsole/config.json` (mode `0600`). Nothing is sent until you ask her, and then it stays on the machine.
 
 ## Install the AppImage
 
@@ -28,7 +25,7 @@ A normal desktop already has the graphics libraries Qt needs. On a very minimal 
 
 ## Run from source
 
-Python 3.10+ on Linux.
+Python 3.10+ on Linux. The CPU runtime builds llama.cpp, so you need a C compiler and CMake.
 
 ```bash
 pip install -r requirements.txt
@@ -43,7 +40,7 @@ python -m nyapsole
 - Ctrl-click a URL to open it
 - Themes: Neko Night, Sakura Paper, Matcha Night
 - A failure toast: when a command exits non-zero, Mochi offers to look
-- Streaming chat, model list, and a connection test
+- Streaming chat from a GGUF you pick, run on the CPU
 
 ### Keys
 
@@ -62,11 +59,11 @@ Double-click a tab to rename it. Mochi's tab stays put.
 
 ## Point Mochi at a model
 
-Open **File → Settings**.
+Open **File → Settings** and choose a `.gguf` file. Q4_K_M or Q5_K_M is a comfortable place to start, as long as the file fits in RAM.
 
-**LM Studio.** Start the local server (Developer → start server) with a model loaded. Base URL `http://127.0.0.1:1234/v1`. Leave the model blank to use the first one the server reports. An API key is optional.
-
-**OpenAI-compatible.** Set the base URL, key, and model id. Presets fill the URL for OpenAI, Ollama, and llama.cpp. Use **Test connection** or **List models** before saving.
+- **Context** is how many tokens she can read at once.
+- **CPU threads** `0` uses every core except one, so the terminal stays responsive.
+- **Load model** checks the GGUF header and loads the weights. The first chat after a new file does the same load if you skip it.
 
 She will not roleplay explicit scenes. She will warn you before a destructive command.
 
